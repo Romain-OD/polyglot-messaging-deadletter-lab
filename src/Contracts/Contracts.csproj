@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="FluentValidation" />
+    <PackageReference Include="MessageValidation" />
+    <PackageReference Include="MessageValidation.FluentValidation" />
+  </ItemGroup>
+
+</Project>

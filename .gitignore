@@ -1,0 +1,17 @@
+bin/
+obj/
+artifacts/
+TestResults/
+.vs/
+.vscode/
+.idea/
+*.user
+*.binlog
+
+# DLQ archive written by the control plane
+*.db
+*.db-shm
+*.db-wal
+
+# Aspire working files
+.aspire/

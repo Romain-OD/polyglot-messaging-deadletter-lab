@@ -1,0 +1,19 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AppHost/AppHost.csproj" />
+    <Project Path="src/Contracts/Contracts.csproj" />
+    <Project Path="src/DlqControlPlane.Api/DlqControlPlane.Api.csproj" />
+    <Project Path="src/OrderIngestion.Api/OrderIngestion.Api.csproj" />
+    <Project Path="src/OrderWorkers.Host/OrderWorkers.Host.csproj" />
+    <Project Path="src/ServiceDefaults/ServiceDefaults.csproj" />
+    <Project Path="src/TrafficGenerator.Worker/TrafficGenerator.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/IntegrationTests/IntegrationTests.csproj" />
+  </Folder>
+  <Folder Name="/Solution items/">
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="README.md" />
+  </Folder>
+</Solution>
