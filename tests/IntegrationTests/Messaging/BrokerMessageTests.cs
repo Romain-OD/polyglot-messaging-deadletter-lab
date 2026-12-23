@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using Confluent.Kafka;
 using DeadLetterLab.Contracts.Messaging;
@@ -49,7 +50,9 @@ public sealed class BrokerMessageTests
             ["x-number"] = 42L,
             ["x-flag"] = true,
             ["x-nothing"] = null,
+            ["x-binary"] = new BinaryTableValue([1, 2, 3]),
             ["x-time"] = new AmqpTimestamp(1768473000),
+            ["x-time-in-milliseconds"] = new AmqpTimestamp(1768473000000),
             ["x-death"] = new List<object?>
             {
                 new Dictionary<string, object?> { ["queue"] = Encoding.UTF8.GetBytes("orders.incoming"), ["count"] = 1L },
@@ -66,12 +69,46 @@ public sealed class BrokerMessageTests
                 ["x-number"] = "42",
                 ["x-flag"] = "True",
                 ["x-nothing"] = "",
+                ["x-binary"] = "AQID",
                 ["x-time"] = "2026-01-15T10:30:00.0000000+00:00",
+                ["x-time-in-milliseconds"] = "1768473000000",
                 ["x-death"] = """[{"queue":"orders.incoming","count":"1"}]""",
             },
             message.Headers);
         Assert.Null(message.MessageId);
         Assert.Null(message.ContentType);
+    }
+
+    [Fact]
+    public void CutsOffRabbitMqHeadersThatNestTooDeeply()
+    {
+        object? value = 1L;
+        for (var level = 0; level < 100; level++)
+            value = new List<object?> { value };
+
+        var message = RabbitMqMessages.Read(
+            ChannelNames.OrdersDeadLetter,
+            [],
+            new Dictionary<string, object?> { ["x-nested"] = value },
+            messageId: null,
+            contentType: null);
+
+        Assert.Contains("[\"...\"]", message.Headers["x-nested"], StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(long.MinValue, "0001-01-01T00:00:00.0000000+00:00")]
+    [InlineData(1768473000000, "2026-01-15T10:30:00.0000000+00:00")]
+    [InlineData(long.MaxValue, "9999-12-31T23:59:59.9990000+00:00")]
+    public void AcceptsAnyKafkaTimestamp(long milliseconds, string expected)
+    {
+        var message = KafkaMessages.Read(new ConsumeResult<string, byte[]>
+        {
+            Message = new Message<string, byte[]> { Timestamp = new Timestamp(milliseconds, TimestampType.CreateTime) },
+            TopicPartitionOffset = new TopicPartitionOffset(ChannelNames.SettlementsDeadLetter, 0, 0),
+        });
+
+        Assert.Equal(expected, message.Timestamp?.ToString("O", CultureInfo.InvariantCulture));
     }
 
     [Fact]

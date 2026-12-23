@@ -15,6 +15,12 @@ public static class RabbitMqMessages
     // Added by the client to match returned messages with their publish call. It means nothing to anyone else.
     private const string PublishSequenceHeader = "x-dotnet-pub-seq-no";
 
+    // JsonSerializer refuses more than 64 levels. A header that cannot be read would keep its message in the queue forever.
+    private const int MaxHeaderDepth = 32;
+
+    private static readonly long MinUnixTime = DateTimeOffset.MinValue.ToUnixTimeSeconds();
+    private static readonly long MaxUnixTime = DateTimeOffset.MaxValue.ToUnixTimeSeconds();
+
     public static InboundMessage Read(string queue, BasicDeliverEventArgs delivery)
     {
         ArgumentNullException.ThrowIfNull(delivery);
@@ -72,15 +78,19 @@ public static class RabbitMqMessages
         null => string.Empty,
         string text => text,
         byte[] bytes => Encoding.UTF8.GetString(bytes),
-        IDictionary or IList => JsonSerializer.Serialize(ToJsonValue(value)),
-        AmqpTimestamp timestamp => DateTimeOffset.FromUnixTimeSeconds(timestamp.UnixTime).ToString("O", CultureInfo.InvariantCulture),
+        BinaryTableValue binary => Convert.ToBase64String(binary.Bytes),
+        IDictionary or IList => JsonSerializer.Serialize(ToJsonValue(value, depth: 0)),
+        AmqpTimestamp { UnixTime: var seconds } when seconds >= MinUnixTime && seconds <= MaxUnixTime =>
+            DateTimeOffset.FromUnixTimeSeconds(seconds).ToString("O", CultureInfo.InvariantCulture),
+        AmqpTimestamp { UnixTime: var outOfRange } => outOfRange.ToString(CultureInfo.InvariantCulture),
         _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty,
     };
 
-    private static object? ToJsonValue(object? value) => value switch
+    private static object? ToJsonValue(object? value, int depth) => value switch
     {
-        IDictionary<string, object?> table => table.ToDictionary(entry => entry.Key, entry => ToJsonValue(entry.Value)),
-        IList list and not byte[] => list.Cast<object?>().Select(ToJsonValue).ToList(),
+        IDictionary<string, object?> or (IList and not byte[]) when depth == MaxHeaderDepth => "...",
+        IDictionary<string, object?> table => table.ToDictionary(entry => entry.Key, entry => ToJsonValue(entry.Value, depth + 1)),
+        IList list and not byte[] => list.Cast<object?>().Select(item => ToJsonValue(item, depth + 1)).ToList(),
         _ => ToText(value),
     };
 }

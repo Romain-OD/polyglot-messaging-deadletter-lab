@@ -11,16 +11,22 @@ public static class KafkaMessages
     // RabbitMQ cannot carry a longer message id. Applying its limit here keeps the brokers interchangeable.
     private const int MaxMessageIdLength = 255;
 
+    private static readonly long MinTimestamp = DateTimeOffset.MinValue.ToUnixTimeMilliseconds();
+    private static readonly long MaxTimestamp = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
+
     public static InboundMessage Read(ConsumeResult<string, byte[]> result)
     {
         ArgumentNullException.ThrowIfNull(result);
+
+        // Producers choose the timestamp. Brokers before Kafka 4 accept one so far in the future that no DateTime can hold it.
+        var timestamp = Math.Clamp(result.Message.Timestamp.UnixTimestampMs, MinTimestamp, MaxTimestamp);
 
         return Read(
             result.TopicPartitionOffset,
             result.Message.Key,
             result.Message.Value ?? [],
             result.Message.Headers,
-            result.Message.Timestamp.UtcDateTime);
+            DateTimeOffset.FromUnixTimeMilliseconds(timestamp).UtcDateTime);
     }
 
     public static InboundMessage Read(
