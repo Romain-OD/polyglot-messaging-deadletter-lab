@@ -3,6 +3,10 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <UserSecretsId>polyglot-messaging-deadletter-lab-apphost</UserSecretsId>
+
+    <!-- Uses the Aspire CLI version that matches the Aspire packages. The default is the one on PATH, where files left by
+         an older version can keep the tests from starting the AppHost. -->
+    <AspireCliInvocationMode>DnxPinned</AspireCliInvocationMode>
   </PropertyGroup>
 
   <ItemGroup>
