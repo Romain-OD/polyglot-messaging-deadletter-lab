@@ -3,7 +3,6 @@ using DeadLetterLab.Contracts.Messaging;
 using DeadLetterLab.ServiceDefaults.Messaging.Kafka;
 using DeadLetterLab.ServiceDefaults.Messaging.RabbitMq;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 
 namespace DeadLetterLab.ServiceDefaults.Messaging;
@@ -95,7 +94,12 @@ public static class MessagingExtensions
 
     private static void AddMessagingCore(this IServiceCollection services)
     {
-        services.TryAddSingleton<BrokerPublishers>();
+        // Both brokers need this once. Binding the options twice would list every configured channel twice, because the
+        // configuration binder appends to lists that already have entries.
+        if (services.Any(service => service.ServiceType == typeof(BrokerPublishers)))
+            return;
+
+        services.AddSingleton<BrokerPublishers>();
 
         services.AddOptions<MessagingOptions>()
             .BindConfiguration(MessagingOptions.SectionName)
