@@ -1,0 +1,87 @@
+# Start the lab first: dotnet run --project src/AppHost
+# The list requests return the ids to paste here.
+
+@controlPlane = http://localhost:5102
+@workers = http://localhost:5103
+@ingestion = http://localhost:5101
+
+@id = paste-the-id-of-one-with-a-negative-amount
+@settlementId = paste-the-settlementId-from-its-payload
+@unreadableId = paste-the-id-of-one-that-could-not-be-read
+
+### List the settlements that broke a rule and have not been replayed yet
+GET {{controlPlane}}/api/dead-letters?status=pending&broker=kafka&stage=validation
+
+### Inspect one whose firstError.property is "amount"
+GET {{controlPlane}}/api/dead-letters/{{id}}
+
+### Replay it unchanged (422, the amount is still negative)
+POST {{controlPlane}}/api/dead-letters/{{id}}/replay
+
+### Correct the amount
+PATCH {{controlPlane}}/api/dead-letters/{{id}}/payload
+Content-Type: application/merge-patch+json
+
+{
+  "amount": 59.98
+}
+
+### Edit version 1 only (412, the correction above made it version 2)
+PATCH {{controlPlane}}/api/dead-letters/{{id}}/payload
+Content-Type: application/merge-patch+json
+If-Match: "1"
+
+{
+  "amount": 10
+}
+
+### Replay it again (202)
+POST {{controlPlane}}/api/dead-letters/{{id}}/replay
+
+### Check that the worker accepted it
+GET {{workers}}/api/accepted-messages/{{settlementId}}
+
+### List the settlements that could not be read
+GET {{controlPlane}}/api/dead-letters?status=pending&broker=kafka&stage=deserialization
+
+### Replace the whole payload of one of them (a patch needs valid JSON to start from)
+PUT {{controlPlane}}/api/dead-letters/{{unreadableId}}/payload
+Content-Type: application/json
+
+{
+  "settlementId": "stl-example",
+  "orderId": "ord-example",
+  "amount": 59.98,
+  "currency": "EUR",
+  "requestedAt": "2026-01-15T10:30:00Z"
+}
+
+### Replay that one too (202)
+POST {{controlPlane}}/api/dead-letters/{{unreadableId}}/replay
+
+### List everything that was replayed
+GET {{controlPlane}}/api/dead-letters?status=replayed
+
+### Place an order
+POST {{ingestion}}/api/orders
+Content-Type: application/json
+
+{
+  "customerId": "cust-42",
+  "currency": "EUR",
+  "lines": [
+    { "sku": "KEYBOARD-01", "quantity": 2, "unitPrice": 29.99 }
+  ]
+}
+
+### Place an order that breaks two rules (400, it never reaches RabbitMQ)
+POST {{ingestion}}/api/orders
+Content-Type: application/json
+
+{
+  "customerId": "cust-42",
+  "currency": "euro",
+  "lines": [
+    { "sku": "KEYBOARD-01", "quantity": 0, "unitPrice": 29.99 }
+  ]
+}
