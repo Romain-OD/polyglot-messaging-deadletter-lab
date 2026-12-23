@@ -21,7 +21,8 @@ builder.AddDotnetProject("order-workers", "../OrderWorkers.Host/OrderWorkers.Hos
 builder.AddDotnetProject("dlq-control-plane", "../DlqControlPlane.Api/DlqControlPlane.Api.csproj")
     .WithReference(rabbitMq).WaitFor(rabbitMq)
     .WithReference(kafka).WaitFor(kafka)
-    .WithHttpHealthCheck("/health");
+    .WithHttpHealthCheck("/health")
+    .WithUrl("/api/dead-letters", "Dead letters");
 
 var ingestionApi = builder.AddDotnetProject("order-ingestion-api", "../OrderIngestion.Api/OrderIngestion.Api.csproj")
     .WithReference(rabbitMq).WaitFor(rabbitMq)
