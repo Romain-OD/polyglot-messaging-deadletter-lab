@@ -14,6 +14,9 @@ public sealed class MessagingOptions
 
     public BrokerOptions Kafka { get; } = new();
 
+    public bool Serves(Broker broker, string channel) =>
+        (broker == Broker.RabbitMq ? RabbitMq : Kafka).Channels.Contains(channel);
+
     // Defaults are applied here because the configuration binder appends to lists that already have entries.
     internal static void ApplyDefaults(MessagingOptions options)
     {

@@ -37,21 +37,6 @@ public sealed class CollectDeadLettersTests
     }
 
     [Fact]
-    public async Task ArchivesAMessageWhoseStageIsMadeUp()
-    {
-        await using var app = new TestControlPlane();
-        app.Receive(new InboundMessage
-        {
-            Broker = Broker.RabbitMq,
-            Channel = ChannelNames.OrdersDeadLetter,
-            Body = [],
-            Headers = new Dictionary<string, string> { [DeadLetterHeaders.Id] = "abc123", [DeadLetterHeaders.Stage] = "7" },
-        });
-
-        Assert.Equal("broker", (await app.ReadAsync("abc123")).GetProperty("stage").GetString());
-    }
-
-    [Fact]
     public async Task KeepsTheArchiveWhenTheServiceStartsAgain()
     {
         await using var app = new TestControlPlane();

@@ -1,4 +1,7 @@
+using System.Buffers;
+using System.IO.Pipelines;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json.Nodes;
 using DeadLetterLab.DlqControlPlane.Api.Archive;
@@ -187,6 +190,19 @@ public sealed class EditPayloadTests
         await app.PutAsync(id, JsonStringOf(limit + 1)).ExpectProblemAsync(HttpStatusCode.RequestEntityTooLarge);
 
         static byte[] JsonStringOf(int bytes) => Encoding.UTF8.GetBytes($"\"{new string('x', bytes - 2)}\"");
+    }
+
+    [Fact]
+    public async Task RefusesALargeBodyThatDoesNotSayItsLength()
+    {
+        await using var app = new TestControlPlane();
+        var id = app.Collect();
+        using var client = app.CreateClient();
+        using var body = new StreamContent(PipeReader.Create(new ReadOnlySequence<byte>(new byte[1024 * 1024 + 1])).AsStream());
+        body.Headers.ContentType = new MediaTypeHeaderValue(Json);
+
+        await client.PutAsync(new Uri($"/api/dead-letters/{id}/payload", UriKind.Relative), body, TestContext.Current.CancellationToken)
+            .ExpectProblemAsync(HttpStatusCode.RequestEntityTooLarge);
     }
 
     [Theory]

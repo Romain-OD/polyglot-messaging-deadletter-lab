@@ -78,12 +78,12 @@ public sealed class KafkaConsumerTests
         {
             switch (method)
             {
-                case nameof(IConsumer<string, byte[]>.Subscribe):
+                case nameof(IConsumer<,>.Subscribe):
                     _topics = arguments.OfType<IEnumerable<string>>().Single();
                     return null;
-                case nameof(IConsumer<string, byte[]>.Consume):
+                case nameof(IConsumer<,>.Consume):
                     return Consume(arguments.OfType<CancellationToken>().Single());
-                case nameof(IConsumer<string, byte[]>.StoreOffset):
+                case nameof(IConsumer<,>.StoreOffset):
                     _stored.Add((arguments.OfType<TopicPartitionOffset>().Single(), pipeline.Kafka.Published.Count));
                     return null;
                 default:

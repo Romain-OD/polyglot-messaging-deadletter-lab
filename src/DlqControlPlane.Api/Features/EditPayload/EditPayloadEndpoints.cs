@@ -93,20 +93,22 @@ internal static class EditPayloadEndpoints
                 statusCode: StatusCodes.Status415UnsupportedMediaType));
         }
 
-        // One byte over the limit is enough to know that the body is too large.
+        if (request.ContentLength > MaxBodyBytes)
+            return ([], TooLarge());
+
+        // A chunked body does not say how long it is. One byte over the limit is enough to know that it is too large.
         var read = await request.BodyReader.ReadAtLeastAsync(MaxBodyBytes + 1, cancellationToken);
         var body = read.Buffer.ToArray();
         request.BodyReader.AdvanceTo(read.Buffer.End);
 
         if (body.Length > MaxBodyBytes)
-        {
-            return ([], TypedResults.Problem(
-                "The body must not be larger than 1 MB.",
-                statusCode: StatusCodes.Status413PayloadTooLarge));
-        }
+            return ([], TooLarge());
 
         return JsonText.FindError(body) is { } error
             ? ([], TypedResults.Problem($"The body is not valid JSON. {error}", statusCode: StatusCodes.Status400BadRequest))
             : (body, null);
     }
+
+    private static ProblemHttpResult TooLarge() =>
+        TypedResults.Problem("The body must not be larger than 1 MB.", statusCode: StatusCodes.Status413PayloadTooLarge);
 }

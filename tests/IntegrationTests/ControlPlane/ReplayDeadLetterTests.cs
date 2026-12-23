@@ -19,15 +19,16 @@ public sealed class ReplayDeadLetterTests
         await using var app = new TestControlPlane();
         var id = app.Collect(
             broker: Broker.Kafka,
+            source: ChannelNames.SettlementsIncoming,
             headers: new() { ["x-tenant"] = "acme", [MessageHeaders.TraceParent] = OriginalTraceParent });
-        var payload = SamplePayloads.Order("ord-1");
+        var payload = SamplePayloads.Settlement("stl-1");
         await app.PutAsync(id, payload).ExpectAsync(HttpStatusCode.OK);
 
         var replay = await app.ReplayAsync(id).ExpectAsync(HttpStatusCode.Accepted);
 
         Assert.Empty(app.RabbitMq.Published);
         var message = Assert.Single(app.Kafka.Published);
-        Assert.Equal(ChannelNames.OrdersIncoming, message.Channel);
+        Assert.Equal(ChannelNames.SettlementsIncoming, message.Channel);
         Assert.Equal("message-1", message.MessageId);
         Assert.Equal("cust-42", message.Key);
         Assert.Equal(payload, message.Body);
@@ -43,7 +44,7 @@ public sealed class ReplayDeadLetterTests
               "id": "{{id}}",
               "status": "replayed",
               "broker": "kafka",
-              "channel": "orders.incoming",
+              "channel": "settlements.incoming",
               "messageId": "message-1",
               "replayedAt": "2026-01-15T12:00:00+00:00",
               "traceId": "{{traceId}}"
@@ -59,7 +60,7 @@ public sealed class ReplayDeadLetterTests
               "action": "replayed",
               "at": "2026-01-15T12:00:00+00:00",
               "version": 4,
-              "details": "Published to orders.incoming, trace {{traceId}}."
+              "details": "Published to settlements.incoming, trace {{traceId}}."
             }
             """,
             letter.GetProperty("history")[2]);
@@ -159,15 +160,18 @@ public sealed class ReplayDeadLetterTests
         Assert.Equal("pending", (await app.ReadAsync(id)).GetProperty("status").GetString());
     }
 
-    [Fact]
-    public async Task RefusesAChannelWithoutAContract()
+    [Theory]
+    [InlineData("payroll.incoming")]
+    [InlineData(ChannelNames.SettlementsIncoming)]
+    public async Task RefusesAChannelThatNothingConsumesOnItsBroker(string source)
     {
         await using var app = new TestControlPlane();
-        var id = app.Collect(source: "payroll.incoming", payload: SamplePayloads.Order("ord-1"));
+        var id = app.Collect(source: source, payload: SamplePayloads.Settlement("ord-1"));
 
         await app.ReplayAsync(id).ExpectProblemAsync(HttpStatusCode.UnprocessableEntity);
 
         Assert.Empty(app.RabbitMq.Published);
+        Assert.Equal("pending", (await app.ReadAsync(id)).GetProperty("status").GetString());
     }
 
     [Fact]

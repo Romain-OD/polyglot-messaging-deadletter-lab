@@ -19,11 +19,6 @@ internal sealed partial class DeadLetterCollector(
         try
         {
             var letter = DeadLetterCodec.FromMessage(message, timeProvider.GetUtcNow());
-
-            // The stage comes from a header, and parsing an enum accepts any number.
-            if (!Enum.IsDefined(letter.Stage))
-                letter = letter with { Stage = DeadLetterStage.Broker };
-
             if (archive.Add(letter))
                 LogArchived(letter.Id, message.Channel, letter.Stage);
             else

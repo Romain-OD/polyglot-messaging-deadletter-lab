@@ -6,6 +6,7 @@ using DeadLetterLab.DlqControlPlane.Api.Http;
 using DeadLetterLab.ServiceDefaults.Messaging;
 using DeadLetterLab.ServiceDefaults.Telemetry;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.Extensions.Options;
 
 namespace DeadLetterLab.DlqControlPlane.Api.Features.ReplayDeadLetter;
 
@@ -13,6 +14,7 @@ internal sealed partial class ReplayDeadLetterHandler(
     DeadLetterArchive archive,
     ContractValidator validator,
     BrokerPublishers publishers,
+    IOptions<MessagingOptions> messaging,
     TimeProvider timeProvider,
     ILogger<ReplayDeadLetterHandler> logger)
 {
@@ -30,6 +32,14 @@ internal sealed partial class ReplayDeadLetterHandler(
 
             if (DeadLetterProblems.FindConflict(archived, ifMatch) is { } conflict)
                 return conflict;
+
+            // The name of the channel comes from a message header, and the channels of a broker can change.
+            if (!messaging.Value.Serves(archived.Letter.Broker, archived.Letter.Source))
+            {
+                return TypedResults.Problem(
+                    $"Nothing consumes {archived.Letter.Source} on {archived.Letter.Broker}, so the message would be lost.",
+                    statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
 
             var validation = await validator.ValidateAsync(archived.Letter.Source, archived.CurrentPayload, cancellationToken);
             if (!validation.IsValid)

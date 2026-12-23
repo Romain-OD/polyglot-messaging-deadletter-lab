@@ -59,7 +59,7 @@ internal sealed class PipelineHarness : IAsyncDisposable
         _activities = new ActivityListener
         {
             ShouldListenTo = source => source.Name == MessagingTelemetry.SourceName,
-            Sample = (ref ActivityCreationOptions<ActivityContext> options) =>
+            Sample = (ref options) =>
                 options.TraceId == Producer.TraceId ? ActivitySamplingResult.AllData : ActivitySamplingResult.None,
             ActivityStopped = activity =>
             {
