@@ -90,9 +90,7 @@ public static class DeadLetterCodec
             Id = id,
             Broker = message.Broker,
             Source = headers.GetValueOrDefault(DeadLetterHeaders.Source) ?? ChannelNames.SourceOf(message.Channel),
-            Stage = Enum.TryParse<DeadLetterStage>(headers.GetValueOrDefault(DeadLetterHeaders.Stage), ignoreCase: true, out var stage)
-                ? stage
-                : DeadLetterStage.Broker,
+            Stage = ReadStage(headers.GetValueOrDefault(DeadLetterHeaders.Stage)),
             Errors = errors,
             ErrorCount = int.TryParse(headers.GetValueOrDefault(DeadLetterHeaders.ErrorCount), NumberStyles.None, CultureInfo.InvariantCulture, out var count)
                 ? count
@@ -162,6 +160,12 @@ public static class DeadLetterCodec
 
         return kept;
     }
+
+    // Enum.TryParse accepts any number, so the result has to be checked as well.
+    private static DeadLetterStage ReadStage(string? value) =>
+        Enum.TryParse<DeadLetterStage>(value, ignoreCase: true, out var stage) && Enum.IsDefined(stage)
+            ? stage
+            : DeadLetterStage.Broker;
 
     private static List<DeadLetterError> ReadErrors(string? json)
     {

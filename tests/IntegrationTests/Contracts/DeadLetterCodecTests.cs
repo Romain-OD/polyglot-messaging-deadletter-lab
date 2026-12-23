@@ -54,18 +54,18 @@ public sealed class DeadLetterCodecTests
     }
 
     [Theory]
-    [InlineData("not json")]
-    [InlineData("[null]")]
-    [InlineData("{}")]
-    [InlineData("null")]
-    public void ReadsALetterWhoseFailureDetailsAreDamaged(string errors)
+    [InlineData("unknown", "not json")]
+    [InlineData("7", "[null]")]
+    [InlineData("-1", "{}")]
+    [InlineData("", "null")]
+    public void ReadsALetterWhoseFailureDetailsAreDamaged(string stage, string errors)
     {
         var message = Inbound(
             channel: ChannelNames.OrdersDeadLetter,
             headers: new()
             {
                 [DeadLetterHeaders.Id] = "abc123",
-                [DeadLetterHeaders.Stage] = "unknown",
+                [DeadLetterHeaders.Stage] = stage,
                 [DeadLetterHeaders.Errors] = errors,
                 [DeadLetterHeaders.ErrorCount] = "-1",
                 [DeadLetterHeaders.FailedAt] = "yesterday",
