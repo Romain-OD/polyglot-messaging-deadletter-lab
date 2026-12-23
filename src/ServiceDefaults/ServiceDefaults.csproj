@@ -23,4 +23,8 @@
     <ProjectReference Include="..\Contracts\Contracts.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="DeadLetterLab.IntegrationTests" />
+  </ItemGroup>
+
 </Project>

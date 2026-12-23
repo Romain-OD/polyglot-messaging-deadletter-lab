@@ -11,6 +11,8 @@ public static class DeadLetterCodec
 {
     public const int MaxProducerHeaderBytes = 32 * 1024;
 
+    // The length of the name, the type of the value and the length of the value.
+    private const int AmqpBytesPerHeader = 6;
     private const int MaxIdLength = 64;
     private const string FirstDeathQueue = "x-first-death-queue";
     private const string FirstDeathReason = "x-first-death-reason";
@@ -147,7 +149,7 @@ public static class DeadLetterCodec
 
         foreach (var (name, value) in ordered)
         {
-            var size = Encoding.UTF8.GetByteCount(name) + Encoding.UTF8.GetByteCount(value);
+            var size = Encoding.UTF8.GetByteCount(name) + Encoding.UTF8.GetByteCount(value) + AmqpBytesPerHeader;
             if (size > remaining)
             {
                 truncated = true;

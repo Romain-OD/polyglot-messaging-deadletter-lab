@@ -25,14 +25,15 @@ public sealed class DeadLetterCodecTests
     {
         // A frame is 128 KB by default. The message's other properties need a little of it too.
         const int availableBytes = 120 * 1024;
-        var headers = Enumerable.Range(0, 40).ToDictionary(index => $"x-large-{index}", _ => new string('h', 4096));
+        const int amqpBytesPerHeader = 6;
+        var headers = Enumerable.Range(0, 20_000).ToDictionary(index => $"{index:x}", _ => string.Empty);
         headers[MessageHeaders.TraceParent] = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
         var errors = Enumerable.Range(0, 500).Select(index => new DeadLetterError(new string('é', 1000) + index, new string('é', 1000)));
         var letter = DeadLetter.Create(Inbound(headers: headers), DeadLetterStage.Validation, [.. errors], "OrderPlacedEvent", FailedAt);
 
         var message = DeadLetterCodec.ToMessage(letter);
 
-        Assert.InRange(message.Headers.Sum(header => Encoding.UTF8.GetByteCount(header.Key + header.Value)), 0, availableBytes);
+        Assert.InRange(message.Headers.Sum(header => Encoding.UTF8.GetByteCount(header.Key + header.Value) + amqpBytesPerHeader), 0, availableBytes);
         Assert.Equal("true", message.Headers[DeadLetterHeaders.HeadersTruncated]);
         Assert.Equal(headers[MessageHeaders.TraceParent], message.Headers[MessageHeaders.TraceParent]);
         Assert.Equal(500, DeadLetterCodec.FromMessage(Receive(message), FailedAt).ErrorCount);
