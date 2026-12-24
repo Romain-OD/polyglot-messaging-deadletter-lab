@@ -9,6 +9,12 @@ Validation is done by [MessageValidation](https://github.com/Romain-OD/MessageVa
 ## How it fits together
 
 ```mermaid
+---
+config:
+  layout: dagre
+  flowchart:
+    wrappingWidth: 200
+---
 flowchart TB
     ordersIn[(RabbitMQ<br/>orders.incoming)]
     settlementsIn[(Kafka<br/>settlements.incoming)]
@@ -22,7 +28,7 @@ flowchart TB
     end
     controlPlane[DLQ control plane API<br/>list, inspect, edit, replay]
 
-    %% The order of the links decides the layout.
+    %% The dagre layout and the order of the links keep both incoming queues above the pipeline.
     ordersIn ~~~ settlementsIn
     simulator -- bad settlements --> settlementsIn
     simulator -- valid orders --> ingestion --> ordersIn
