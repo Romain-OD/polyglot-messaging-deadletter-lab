@@ -1,14 +1,18 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
-using RabbitMQ.Client.Events;
 
 namespace DeadLetterLab.ServiceDefaults.Messaging.RabbitMq;
 
 /// <summary>
-/// Keeps a consumer running. The client reconnects by itself, but a channel closed by the broker (an acknowledgement
-/// that took too long, for instance) stays closed, and the consumer on it stops without any error.
+/// Keeps a consumer running. The client reconnects by itself, but a channel closed by the broker stays closed, and a
+/// consumer cancelled by the broker (because its queue was deleted, for instance) stays cancelled. Neither raises an
+/// error.
 /// </summary>
-public sealed partial class RabbitMqConsumerSupervisor(IConnection connection, ILogger<RabbitMqConsumerSupervisor> logger)
+public sealed partial class RabbitMqConsumerSupervisor(
+    IConnection connection,
+    IOptions<MessagingOptions> options,
+    ILogger<RabbitMqConsumerSupervisor> logger)
 {
     private const ushort PrefetchCount = 16;
 
@@ -20,8 +24,8 @@ public sealed partial class RabbitMqConsumerSupervisor(IConnection connection, I
         consumerDispatchConcurrency: 4);
 
     /// <summary>
-    /// Runs until <paramref name="stoppingToken"/> is cancelled. <paramref name="startConsumer"/> is called with a new
-    /// channel each time the previous one closes. Deliveries left unacknowledged go back to the queue.
+    /// Runs until <paramref name="stoppingToken"/> is cancelled. <paramref name="startConsumer"/> is called again with a
+    /// new channel each time the consumer stops. Deliveries left unacknowledged go back to the queue.
     /// </summary>
     public async Task RunAsync(
         string queue,
@@ -34,7 +38,7 @@ public sealed partial class RabbitMqConsumerSupervisor(IConnection connection, I
         {
             try
             {
-                await ConsumeUntilClosedAsync(queue, startConsumer, stoppingToken);
+                await ConsumeUntilStoppedAsync(queue, startConsumer, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -86,33 +90,37 @@ public sealed partial class RabbitMqConsumerSupervisor(IConnection connection, I
         }
     }
 
-    private async Task ConsumeUntilClosedAsync(
+    private async Task ConsumeUntilStoppedAsync(
         string queue,
         Func<IChannel, CancellationToken, Task> startConsumer,
         CancellationToken stoppingToken)
     {
         await using var channel = await connection.CreateChannelAsync(ConsumerChannel, stoppingToken);
 
-        var closed = new TaskCompletionSource<ShutdownEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopped = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         channel.ChannelShutdownAsync += (_, reason) =>
         {
-            closed.TrySetResult(reason);
+            stopped.TrySetResult($"{reason.ReplyCode}: {reason.ReplyText}");
             return Task.CompletedTask;
         };
 
+        // The queues are gone if the broker was replaced, or if someone deleted them.
+        await RabbitMqTopology.DeclareAsync(channel, options.Value.RabbitMq.Channels, stoppingToken);
+
         await channel.BasicQosAsync(prefetchSize: 0, PrefetchCount, global: false, stoppingToken);
-        await startConsumer(channel, stoppingToken);
+        await startConsumer(
+            ConsumerWatch.Wrap(channel, () => stopped.TrySetResult("the broker cancelled it")),
+            stoppingToken);
         LogConsumerStarted(queue);
 
-        var shutdown = await closed.Task.WaitAsync(stoppingToken);
-        LogChannelClosed(queue, shutdown.ReplyCode, shutdown.ReplyText);
+        LogConsumerStopped(queue, await stopped.Task.WaitAsync(stoppingToken));
     }
 
     [LoggerMessage(LogLevel.Information, "Consuming from RabbitMQ queue {Queue}")]
     private partial void LogConsumerStarted(string queue);
 
-    [LoggerMessage(LogLevel.Warning, "The channel consuming {Queue} closed ({ReplyCode}: {ReplyText}). Restarting the consumer")]
-    private partial void LogChannelClosed(string queue, ushort replyCode, string replyText);
+    [LoggerMessage(LogLevel.Warning, "The consumer of {Queue} stopped ({Reason}). Restarting it")]
+    private partial void LogConsumerStopped(string queue, string reason);
 
     [LoggerMessage(LogLevel.Error, "Could not consume from {Queue}. Trying again")]
     private partial void LogConsumerFailed(Exception exception, string queue);

@@ -42,13 +42,25 @@ public sealed class DeadLetterTests(LabFixture lab)
     [Fact]
     public async Task ArchivesAMessageThatOnlyJustFitsItsKafkaTopic()
     {
-        // A topic takes 1 MB by default, headers included. The failure details bring this message over that limit.
-        var payload = "{ \"note\": \"".PadRight(1024 * 1024 - 300, 'x');
+        // A topic takes 1 MB by default, headers included. The failure details bring this message over that limit, and
+        // random bytes cannot be compressed.
+        var payload = new byte[1024 * 1024 - 300];
+        Random.Shared.NextBytes(payload);
+
+        var letter = await lab.PublishAndWaitForDeadLetterAsync(Broker.Kafka, new RawMessage(ChannelNames.OrdersIncoming, payload));
+
+        Assert.Equal("base64", letter.OriginalPayload.Format);
+        Assert.Equal(payload, letter.OriginalPayload.Content.GetBytesFromBase64());
+    }
+
+    [Fact]
+    public async Task ArchivesAMessageThatFitsItsKafkaTopicOnlyInCompressedForm()
+    {
+        var payload = "{ \"note\": \"".PadRight(3 * 1024 * 1024, 'x');
         var message = new RawMessage(ChannelNames.OrdersIncoming, Encoding.UTF8.GetBytes(payload));
 
         var letter = await lab.PublishAndWaitForDeadLetterAsync(Broker.Kafka, message);
 
-        Assert.Equal("text", letter.OriginalPayload.Format);
         Assert.Equal(payload, letter.OriginalPayload.Content.GetString());
     }
 

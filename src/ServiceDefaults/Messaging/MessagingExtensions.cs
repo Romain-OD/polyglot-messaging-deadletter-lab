@@ -51,10 +51,19 @@ public static class MessagingExtensions
             settings.DisableTracing = true;
             settings.Config.Acks = Acks.All;
             settings.Config.EnableIdempotence = true;
-            settings.Config.MessageMaxBytes = KafkaTopology.DeadLetterMaxBytes;
+
+            // A record may fit in its topic only because it is compressed. Kafka's limit applies to the compressed size
+            // and the client's to the original one, so this compresses too and sets the client's limit to its maximum.
+            // A record that cannot be dead-lettered would block its partition.
+            settings.Config.CompressionType = CompressionType.Zstd;
+            settings.Config.MessageMaxBytes = 1_000_000_000;
 
             // The default is five minutes, far too long for a consumer or an HTTP request to wait on.
             settings.Config.MessageTimeoutMs = 15_000;
+
+            // KafkaTopology creates the topics with the settings they need. The broker would create a missing one with
+            // its defaults as soon as the producer asked for it.
+            settings.Config.AllowAutoCreateTopics = false;
         });
 
         builder.Services.AddMessagingCore();
@@ -85,6 +94,10 @@ public static class MessagingExtensions
                 settings.Config.GroupId = groupId;
                 settings.Config.AutoOffsetReset = AutoOffsetReset.Earliest;
                 settings.Config.EnableAutoOffsetStore = false;
+
+                // A consumer finds out that its topic is gone when it refreshes its metadata. The default is every five
+                // minutes.
+                settings.Config.TopicMetadataRefreshIntervalMs = 10_000;
             },
             configureBuilder ?? (_ => { }));
 

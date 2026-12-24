@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Threading.Channels;
 using DeadLetterLab.Contracts.Messaging;
 using DeadLetterLab.Contracts.Orders;
 using DeadLetterLab.IntegrationTests.Support;
@@ -17,8 +19,9 @@ public sealed class RabbitMqConsumerTests
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(30);
 
-    private readonly Dictionary<string, TaskCompletionSource<IAsyncBasicConsumer>> _consumers =
-        ChannelNames.Incoming.ToDictionary(queue => queue, _ => new TaskCompletionSource<IAsyncBasicConsumer>());
+    private readonly Dictionary<string, Channel<IAsyncBasicConsumer>> _consumers =
+        ChannelNames.Incoming.ToDictionary(queue => queue, _ => Channel.CreateUnbounded<IAsyncBasicConsumer>());
+    private readonly ConcurrentQueue<string> _declared = new();
     private readonly List<(ulong DeliveryTag, int DeadLetters)> _acknowledged = [];
     private bool _autoAck;
 
@@ -68,6 +71,32 @@ public sealed class RabbitMqConsumerTests
         Assert.Empty(pipeline.RabbitMq.Published);
     }
 
+    [Fact]
+    public async Task StartsAgainWhenTheBrokerCancelsAConsumer()
+    {
+        await using var pipeline = new PipelineHarness();
+        using var service = CreateService(pipeline);
+        await service.StartAsync(TestContext.Current.CancellationToken);
+        await TakeConsumerAsync(ChannelNames.SettlementsIncoming);
+        var consumer = await TakeConsumerAsync(ChannelNames.OrdersIncoming);
+        _declared.Clear();
+
+        await consumer.HandleBasicCancelAsync("consumer-1", TestContext.Current.CancellationToken);
+        await DeliverAsync(ChannelNames.OrdersIncoming, deliveryTag: 7, SamplePayloads.Order("ord-1", -1m), new BasicProperties());
+
+        Assert.Equal([(7ul, 1)], _acknowledged);
+
+        // A deleted queue is the usual reason, so it has to be there again before anything consumes from it.
+        Assert.Equal(
+            [
+                ChannelNames.OrdersDeadLetter,
+                ChannelNames.OrdersIncoming,
+                ChannelNames.SettlementsDeadLetter,
+                ChannelNames.SettlementsIncoming,
+            ],
+            _declared);
+    }
+
     private RabbitMqConsumerService CreateService(PipelineHarness pipeline)
     {
         var channel = ClientStub.Create<IChannel>((method, arguments) =>
@@ -76,9 +105,13 @@ public sealed class RabbitMqConsumerTests
             {
                 case $"get_{nameof(IChannel.IsOpen)}":
                     return true;
+                case nameof(IChannel.QueueDeclareAsync):
+                    var queue = arguments.OfType<string>().Single();
+                    _declared.Enqueue(queue);
+                    return Task.FromResult(new QueueDeclareOk(queue, messageCount: 0, consumerCount: 0));
                 case nameof(IChannel.BasicConsumeAsync):
                     _autoAck |= arguments.OfType<bool>().First();
-                    _consumers[arguments.OfType<string>().First()].SetResult(arguments.OfType<IAsyncBasicConsumer>().Single());
+                    _consumers[arguments.OfType<string>().First()].Writer.TryWrite(arguments.OfType<IAsyncBasicConsumer>().Single());
                     return Task.FromResult("consumer-1");
                 case nameof(IChannel.BasicAckAsync):
                     _acknowledged.Add((arguments.OfType<ulong>().Single(), pipeline.RabbitMq.Published.Count));
@@ -88,20 +121,26 @@ public sealed class RabbitMqConsumerTests
             }
         });
 
+        var options = Options.Create(new MessagingOptions
+        {
+            RabbitMq = { Channels = { ChannelNames.OrdersIncoming, ChannelNames.SettlementsIncoming } },
+        });
+
         return new RabbitMqConsumerService(
             new RabbitMqConsumerSupervisor(
                 ClientStub.Create<IConnection>((_, _) => Task.FromResult(channel)),
+                options,
                 NullLogger<RabbitMqConsumerSupervisor>.Instance),
             new LatePipeline(pipeline.Pipeline),
-            Options.Create(new MessagingOptions
-            {
-                RabbitMq = { Channels = { ChannelNames.OrdersIncoming, ChannelNames.SettlementsIncoming } },
-            }));
+            options);
     }
+
+    private Task<IAsyncBasicConsumer> TakeConsumerAsync(string queue) =>
+        _consumers[queue].Reader.ReadAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(Limit);
 
     private async Task DeliverAsync(string queue, ulong deliveryTag, byte[] body, BasicProperties properties)
     {
-        var consumer = await _consumers[queue].Task.WaitAsync(Limit, TestContext.Current.CancellationToken);
+        var consumer = await TakeConsumerAsync(queue);
 
         // The queue decides which contract applies. The routing key can be anything.
         await consumer.HandleBasicDeliverAsync(

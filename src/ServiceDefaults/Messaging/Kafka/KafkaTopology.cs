@@ -14,26 +14,42 @@ internal sealed partial class KafkaTopology(
     IOptions<MessagingOptions> options,
     ILogger<KafkaTopology> logger) : IHostedService
 {
-    /// <summary>
-    /// Twice Kafka's default limit. A dead letter is the original message plus failure headers, so a message that only
-    /// just fitted in its own topic would be too large for a dead-letter topic with the same limit.
-    /// </summary>
-    public const int DeadLetterMaxBytes = 2 * 1024 * 1024;
+    // Twice Kafka's default limit. A dead letter is the original message plus failure headers, so a message that only
+    // just fitted in its own topic would be too large for a dead-letter topic with the same limit.
+    private const int DeadLetterMaxBytes = 2 * 1024 * 1024;
 
     private const int PartitionCount = 3;
     private const short BrokerDefaultReplication = -1;
+
+    // Aspire's health check writes to this topic with the settings of the producer, which never creates topics.
+    private const string HealthCheckTopic = "healthchecks-topic";
 
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        var topics = options.Value.Kafka.Channels.ToArray();
-        using var admin = new DependentAdminClientBuilder(producer.Handle).Build();
+        await DeclareAsync(producer.Handle, options.Value.Kafka.Channels, cancellationToken);
+
+        foreach (var topic in options.Value.Kafka.Channels)
+            LogTopicReady(topic, ChannelNames.DeadLetterFor(topic));
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>Creates what is missing. Topics that exist stay as they are.</summary>
+    public static async Task DeclareAsync(Handle client, IEnumerable<string> topics, CancellationToken cancellationToken)
+    {
+        using var admin = new DependentAdminClientBuilder(client).Build();
 
         try
         {
             await admin.CreateTopicsAsync(
-                topics.SelectMany(CreateSpecifications),
+                topics.SelectMany(CreateSpecifications).Append(new TopicSpecification
+                {
+                    Name = HealthCheckTopic,
+                    NumPartitions = 1,
+                    ReplicationFactor = BrokerDefaultReplication,
+                }),
                 new CreateTopicsOptions { RequestTimeout = Timeout, OperationTimeout = Timeout })
                 .WaitAsync(cancellationToken);
         }
@@ -41,12 +57,7 @@ internal sealed partial class KafkaTopology(
         {
             // Every service creates the topics it needs, so losing the race to another one is normal.
         }
-
-        foreach (var topic in topics)
-            LogTopicReady(topic, ChannelNames.DeadLetterFor(topic));
     }
-
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     private static IEnumerable<TopicSpecification> CreateSpecifications(string topic) =>
     [

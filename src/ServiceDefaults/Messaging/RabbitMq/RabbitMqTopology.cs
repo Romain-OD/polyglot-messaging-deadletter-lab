@@ -15,19 +15,26 @@ internal sealed partial class RabbitMqTopology(
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         await using var channel = await connection.CreateChannelAsync(cancellationToken: cancellationToken);
+        await DeclareAsync(channel, options.Value.RabbitMq.Channels, cancellationToken);
 
         foreach (var queue in options.Value.RabbitMq.Channels)
-        {
-            var deadLetterQueue = ChannelNames.DeadLetterFor(queue);
-            await DeclareAsync(channel, deadLetterQueue, DeadLetterQueueArguments(), cancellationToken);
-            await DeclareAsync(channel, queue, WorkQueueArguments(deadLetterQueue), cancellationToken);
-            LogQueueReady(queue, deadLetterQueue);
-        }
+            LogQueueReady(queue, ChannelNames.DeadLetterFor(queue));
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    private static Task<QueueDeclareOk> DeclareAsync(
+    /// <summary>Creates what is missing. Queues that exist stay as they are.</summary>
+    public static async Task DeclareAsync(IChannel channel, IEnumerable<string> queues, CancellationToken cancellationToken)
+    {
+        foreach (var queue in queues)
+        {
+            var deadLetterQueue = ChannelNames.DeadLetterFor(queue);
+            await DeclareQueueAsync(channel, deadLetterQueue, DeadLetterQueueArguments(), cancellationToken);
+            await DeclareQueueAsync(channel, queue, WorkQueueArguments(deadLetterQueue), cancellationToken);
+        }
+    }
+
+    private static Task<QueueDeclareOk> DeclareQueueAsync(
         IChannel channel,
         string queue,
         Dictionary<string, object?> arguments,

@@ -91,14 +91,16 @@ public sealed class KafkaConsumerTests
             }
         });
 
+        var options = Options.Create(new MessagingOptions
+        {
+            Kafka = { Channels = { ChannelNames.OrdersIncoming, ChannelNames.SettlementsIncoming } },
+        });
+
         return new KafkaConsumerService(
-            new KafkaConsumerSupervisor(client, NullLogger<KafkaConsumerSupervisor>.Instance),
+            new KafkaConsumerSupervisor(client, options, NullLogger<KafkaConsumerSupervisor>.Instance),
             _headers,
             new LatePipeline(pipeline.Pipeline),
-            Options.Create(new MessagingOptions
-            {
-                Kafka = { Channels = { ChannelNames.OrdersIncoming, ChannelNames.SettlementsIncoming } },
-            }));
+            options);
     }
 
     /// <summary>Like the client, passes each value through the deserializer and waits when nothing is left to read.</summary>

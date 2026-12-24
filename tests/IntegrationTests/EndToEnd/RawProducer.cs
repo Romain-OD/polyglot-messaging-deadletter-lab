@@ -1,14 +1,15 @@
 using System.Text;
 using Confluent.Kafka;
+using Confluent.Kafka.Admin;
 using DeadLetterLab.Contracts.Messaging;
 using RabbitMQ.Client;
 
 namespace DeadLetterLab.IntegrationTests.EndToEnd;
 
-/// <summary>Publishes with the brokers' own clients, as a producer outside this repository would.</summary>
+/// <summary>Works with the brokers' own clients, as someone outside this repository would.</summary>
 internal sealed class RawProducer(IConnection rabbitMq, IProducer<string, byte[]> kafka) : IAsyncDisposable
 {
-    private static readonly TimeSpan PublishTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
     private static readonly CreateChannelOptions ConfirmedChannel =
         new(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true);
@@ -22,9 +23,13 @@ internal sealed class RawProducer(IConnection rabbitMq, IProducer<string, byte[]
         var kafka = new ProducerConfig
         {
             BootstrapServers = kafkaBootstrapServers,
+            CompressionType = CompressionType.Gzip,
 
-            // What a topic accepts by default. The client's own default is lower.
-            MessageMaxBytes = 1_048_588,
+            // This limit applies before compression. The topic has its own, which applies after it.
+            MessageMaxBytes = 10_000_000,
+
+            // Only the services may bring back a deleted topic.
+            AllowAutoCreateTopics = false,
         };
 
         return new RawProducer(
@@ -36,7 +41,14 @@ internal sealed class RawProducer(IConnection rabbitMq, IProducer<string, byte[]
     public Task PublishAsync(Broker broker, RawMessage message)
     {
         var stored = broker == Broker.RabbitMq ? PublishToRabbitMqAsync(message) : PublishToKafkaAsync(message);
-        return stored.WaitAsync(PublishTimeout, TestContext.Current.CancellationToken);
+        return stored.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Removes a queue or topic with everything in it.</summary>
+    public Task DeleteChannelAsync(Broker broker, string channel)
+    {
+        var deleted = broker == Broker.RabbitMq ? DeleteQueueAsync(channel) : DeleteTopicAsync(channel);
+        return deleted.WaitAsync(Timeout, TestContext.Current.CancellationToken);
     }
 
     public async ValueTask DisposeAsync()
@@ -69,6 +81,18 @@ internal sealed class RawProducer(IConnection rabbitMq, IProducer<string, byte[]
             record.Headers.Add(name, Encoding.UTF8.GetBytes(value));
 
         await kafka.ProduceAsync(message.Channel, record);
+    }
+
+    private async Task DeleteQueueAsync(string queue)
+    {
+        await using var channel = await rabbitMq.CreateChannelAsync();
+        await channel.QueueDeleteAsync(queue);
+    }
+
+    private async Task DeleteTopicAsync(string topic)
+    {
+        using var admin = new DependentAdminClientBuilder(kafka.Handle).Build();
+        await admin.DeleteTopicsAsync([topic]);
     }
 }
 

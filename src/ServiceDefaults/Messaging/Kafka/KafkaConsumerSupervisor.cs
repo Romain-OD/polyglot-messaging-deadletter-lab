@@ -1,11 +1,13 @@
 using Confluent.Kafka;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace DeadLetterLab.ServiceDefaults.Messaging.Kafka;
 
 /// <summary>Keeps a consumer running, and moves its offsets only past records that were dealt with.</summary>
 public sealed partial class KafkaConsumerSupervisor(
     IConsumer<string, byte[]> consumer,
+    IOptions<MessagingOptions> options,
     ILogger<KafkaConsumerSupervisor> logger)
 {
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(2);
@@ -20,12 +22,18 @@ public sealed partial class KafkaConsumerSupervisor(
     {
         ArgumentNullException.ThrowIfNull(consume);
 
+        var restarting = false;
         try
         {
             while (!stoppingToken.IsCancellationRequested)
             {
                 try
                 {
+                    // The topics are gone if the broker was replaced, or if someone deleted them.
+                    if (restarting)
+                        await KafkaTopology.DeclareAsync(consumer.Handle, options.Value.Kafka.Channels, stoppingToken);
+
+                    restarting = true;
                     await consume(consumer, stoppingToken);
                 }
                 catch (Exception) when (stoppingToken.IsCancellationRequested)
