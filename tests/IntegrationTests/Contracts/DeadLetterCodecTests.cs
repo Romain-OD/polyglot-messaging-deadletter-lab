@@ -12,7 +12,8 @@ public sealed class DeadLetterCodecTests
     [Fact]
     public void ReadsBackWhatItWrote()
     {
-        var letter = CreateLetter(Inbound(headers: new() { ["x-tenant"] = "acme-é", [MessageHeaders.ReplayOf] = "abc", [MessageHeaders.ReplayCount] = "2" }));
+        var message = Inbound(headers: new() { ["x-tenant"] = "acme-é", [MessageHeaders.ReplayOf] = "abc", [MessageHeaders.ReplayCount] = "2" });
+        var letter = CreateLetter(message) with { HeadersTruncated = true };
 
         var read = DeadLetterCodec.FromMessage(Receive(DeadLetterCodec.ToMessage(letter)), FailedAt.AddHours(1));
 
@@ -36,7 +37,9 @@ public sealed class DeadLetterCodecTests
         Assert.InRange(message.Headers.Sum(header => Encoding.UTF8.GetByteCount(header.Key + header.Value) + amqpBytesPerHeader), 0, availableBytes);
         Assert.Equal("true", message.Headers[DeadLetterHeaders.HeadersTruncated]);
         Assert.Equal(headers[MessageHeaders.TraceParent], message.Headers[MessageHeaders.TraceParent]);
-        Assert.Equal(500, DeadLetterCodec.FromMessage(Receive(message), FailedAt).ErrorCount);
+
+        var read = DeadLetterCodec.FromMessage(Receive(message), FailedAt);
+        Assert.Equal((500, true), (read.ErrorCount, read.HeadersTruncated));
     }
 
     [Fact]

@@ -6,14 +6,15 @@ namespace DeadLetterLab.DlqControlPlane.Api.Archive;
 
 /// <summary>A dead letter with what happened to it since it was archived.</summary>
 /// <param name="Letter">As it was collected. Its payload is the original one, which never changes.</param>
+/// <param name="Status">Only a pending dead letter can be edited or replayed.</param>
 /// <param name="Version">Starts at 1 and goes up with every change of payload or status.</param>
-/// <param name="IsAvailable">Whether it can be edited or replayed now.</param>
+/// <param name="ReplayInterrupted">Whether it is pending because its last replay never finished.</param>
 internal sealed record ArchivedDeadLetter(
     DeadLetter Letter,
     byte[] CurrentPayload,
     DeadLetterStatus Status,
     int Version,
-    bool IsAvailable,
+    bool ReplayInterrupted,
     DateTimeOffset ArchivedAt);
 
 /// <param name="Replays">The dead letters that came from replaying this one.</param>

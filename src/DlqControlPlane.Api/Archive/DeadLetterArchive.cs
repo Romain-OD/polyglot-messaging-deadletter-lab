@@ -17,11 +17,14 @@ internal sealed class DeadLetterArchive(ArchiveDatabase database, TimeProvider t
 {
     private const int MaxDetailsLength = 1000;
 
-    // The second case is a replay that never finished, for instance because the process died.
-    private const string IsAvailable = "(status = 'pending' OR (status = 'replaying' AND claimed_at < @expiredBefore))";
+    // A replay that never finished, for instance because the process died, does not block its dead letter for good.
+    private const string IsInterrupted = "(status = 'replaying' AND claimed_at < @expiredBefore)";
+    private const string CurrentStatus = $"iif({IsInterrupted}, 'pending', status)";
 
     // Far longer than a replay takes: the publishers give up after 15 seconds.
     private static readonly TimeSpan ClaimLifetime = TimeSpan.FromMinutes(1);
+
+    private DateTimeOffset ExpiredBefore => timeProvider.GetUtcNow() - ClaimLifetime;
 
     /// <summary>Returns false if this dead letter is already archived, which leaves the archived one as it is.</summary>
     public bool Add(DeadLetter letter)
@@ -35,10 +38,12 @@ internal sealed class DeadLetterArchive(ArchiveDatabase database, TimeProvider t
             """
             INSERT INTO dead_letters (
                 id, broker, source, stage, status, version, message_type, message_id, content_type, message_key, replay_of,
-                replay_count, error_count, failed_at, archived_at, errors, headers, original_payload, current_payload)
+                replay_count, error_count, failed_at, archived_at, errors, headers, headers_truncated, original_payload,
+                current_payload)
             VALUES (
                 @id, @broker, @source, @stage, 'pending', 1, @messageType, @messageId, @contentType, @key, @replayOf,
-                @replayCount, @errorCount, @failedAt, @archivedAt, @errors, @headers, @payload, @payload)
+                @replayCount, @errorCount, @failedAt, @archivedAt, @errors, @headers, @headersTruncated, @payload,
+                @payload)
             ON CONFLICT (id) DO NOTHING
             """,
             ("@id", letter.Id),
@@ -56,6 +61,7 @@ internal sealed class DeadLetterArchive(ArchiveDatabase database, TimeProvider t
             ("@archivedAt", ToText(now)),
             ("@errors", JsonSerializer.Serialize(letter.Errors)),
             ("@headers", JsonSerializer.Serialize(letter.Headers)),
+            ("@headersTruncated", letter.HeadersTruncated),
             ("@payload", letter.Payload));
 
         if (insert.ExecuteNonQuery() == 0)
@@ -69,8 +75,8 @@ internal sealed class DeadLetterArchive(ArchiveDatabase database, TimeProvider t
     /// <summary>Returns one page, newest first, and the number of dead letters on all pages.</summary>
     public (IReadOnlyList<ArchivedSummary> Items, int Total) List(DeadLetterFilter filter, int page, int pageSize)
     {
-        const string where = """
-            WHERE ifnull(@status, '') IN ('', status)
+        const string where = $"""
+            WHERE ifnull(@status, '') IN ('', {CurrentStatus})
               AND ifnull(@broker, '') IN ('', broker)
               AND ifnull(@source, '') IN ('', source)
               AND ifnull(@stage, '') IN ('', stage)
@@ -86,6 +92,7 @@ internal sealed class DeadLetterArchive(ArchiveDatabase database, TimeProvider t
             ("@stage", filter.Stage),
             ("@messageId", filter.MessageId),
             ("@replayOf", filter.ReplayOf),
+            ("@expiredBefore", ToText(ExpiredBefore)),
         ];
 
         using var connection = database.Open();
@@ -99,8 +106,8 @@ internal sealed class DeadLetterArchive(ArchiveDatabase database, TimeProvider t
         using var select = CreateCommand(
             connection,
             $"""
-            SELECT id, broker, source, stage, status, message_type, message_id, error_count, errors, failed_at, archived_at,
-                   replay_of, replay_count
+            SELECT id, broker, source, stage, {CurrentStatus} AS current_status, message_type, message_id, error_count,
+                   errors, failed_at, archived_at, replay_of, replay_count
             FROM dead_letters
             {where}
             ORDER BY sequence DESC
@@ -117,7 +124,7 @@ internal sealed class DeadLetterArchive(ArchiveDatabase database, TimeProvider t
                 EnumNames.Parse<Broker>(reader.GetString("broker")),
                 reader.GetString("source"),
                 EnumNames.Parse<DeadLetterStage>(reader.GetString("stage")),
-                EnumNames.Parse<DeadLetterStatus>(reader.GetString("status")),
+                EnumNames.Parse<DeadLetterStatus>(reader.GetString("current_status")),
                 reader["message_type"] as string,
                 reader["message_id"] as string,
                 reader.GetInt32("error_count"),
@@ -147,15 +154,16 @@ internal sealed class DeadLetterArchive(ArchiveDatabase database, TimeProvider t
 
         using var selectReplays = CreateCommand(
             connection,
-            "SELECT id, status FROM dead_letters WHERE replay_of = @id ORDER BY sequence",
-            ("@id", id));
+            $"SELECT id, {CurrentStatus} AS current_status FROM dead_letters WHERE replay_of = @id ORDER BY sequence",
+            ("@id", id),
+            ("@expiredBefore", ToText(ExpiredBefore)));
         using var replayReader = selectReplays.ExecuteReader();
         var replays = new List<ArchivedReplay>();
         while (replayReader.Read())
         {
             replays.Add(new ArchivedReplay(
                 replayReader.GetString("id"),
-                EnumNames.Parse<DeadLetterStatus>(replayReader.GetString("status"))));
+                EnumNames.Parse<DeadLetterStatus>(replayReader.GetString("current_status"))));
         }
 
         using var selectHistory = CreateCommand(
@@ -184,13 +192,13 @@ internal sealed class DeadLetterArchive(ArchiveDatabase database, TimeProvider t
             $"""
             UPDATE dead_letters
             SET current_payload = @payload, status = 'pending', claimed_at = NULL, version = version + 1
-            WHERE id = @id AND version = @version AND {IsAvailable}
+            WHERE id = @id AND version = @version AND {CurrentStatus} = 'pending'
             """,
             now => [.. DescribeInterruptedReplay(archived, now), new HistoryEntry(action, now, archived.Version + 1, details)],
             ("@payload", payload));
 
         return edited
-            ? archived with { CurrentPayload = payload, Status = DeadLetterStatus.Pending, Version = archived.Version + 1 }
+            ? archived with { CurrentPayload = payload, Version = archived.Version + 1, ReplayInterrupted = false }
             : null;
     }
 
@@ -205,12 +213,12 @@ internal sealed class DeadLetterArchive(ArchiveDatabase database, TimeProvider t
             $"""
             UPDATE dead_letters
             SET status = 'replaying', claimed_at = @now, version = version + 1
-            WHERE id = @id AND version = @version AND {IsAvailable}
+            WHERE id = @id AND version = @version AND {CurrentStatus} = 'pending'
             """,
             now => DescribeInterruptedReplay(archived, now));
 
         return claimed
-            ? archived with { Status = DeadLetterStatus.Replaying, Version = archived.Version + 1, IsAvailable = false }
+            ? archived with { Status = DeadLetterStatus.Replaying, Version = archived.Version + 1, ReplayInterrupted = false }
             : null;
     }
 
@@ -267,7 +275,7 @@ internal sealed class DeadLetterArchive(ArchiveDatabase database, TimeProvider t
 
     // Claiming writes no history of its own. Without this entry, a replay that never finished would leave no trace.
     private static IEnumerable<HistoryEntry> DescribeInterruptedReplay(ArchivedDeadLetter archived, DateTimeOffset now) =>
-        archived.Status == DeadLetterStatus.Replaying
+        archived.ReplayInterrupted
             ? [new HistoryEntry(HistoryAction.ReplayFailed, now, archived.Version, "The replay was interrupted. Its message may have been delivered.")]
             : [];
 
@@ -294,9 +302,9 @@ internal sealed class DeadLetterArchive(ArchiveDatabase database, TimeProvider t
     {
         using var select = CreateCommand(
             connection,
-            $"SELECT *, {IsAvailable} AS is_available FROM dead_letters WHERE id = @id",
+            $"SELECT *, {CurrentStatus} AS current_status, {IsInterrupted} AS is_interrupted FROM dead_letters WHERE id = @id",
             ("@id", id),
-            ("@expiredBefore", ToText(timeProvider.GetUtcNow() - ClaimLifetime)));
+            ("@expiredBefore", ToText(ExpiredBefore)));
 
         using var reader = select.ExecuteReader();
         if (!reader.Read())
@@ -313,6 +321,7 @@ internal sealed class DeadLetterArchive(ArchiveDatabase database, TimeProvider t
             FailedAt = reader.GetFieldValue<DateTimeOffset>("failed_at"),
             Payload = reader.GetFieldValue<byte[]>("original_payload"),
             Headers = ReadHeaders(reader),
+            HeadersTruncated = reader.GetBoolean("headers_truncated"),
             MessageType = reader["message_type"] as string,
             MessageId = reader["message_id"] as string,
             ContentType = reader["content_type"] as string,
@@ -322,9 +331,9 @@ internal sealed class DeadLetterArchive(ArchiveDatabase database, TimeProvider t
         return new ArchivedDeadLetter(
             letter,
             reader.GetFieldValue<byte[]>("current_payload"),
-            EnumNames.Parse<DeadLetterStatus>(reader.GetString("status")),
+            EnumNames.Parse<DeadLetterStatus>(reader.GetString("current_status")),
             reader.GetInt32("version"),
-            reader.GetBoolean("is_available"),
+            reader.GetBoolean("is_interrupted"),
             reader.GetFieldValue<DateTimeOffset>("archived_at"));
     }
 

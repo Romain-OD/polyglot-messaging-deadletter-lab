@@ -68,6 +68,26 @@ public sealed class ListDeadLettersTests
         Assert.Equal(messageIds.Count, list.GetProperty("total").GetInt32());
     }
 
+    [Fact]
+    public async Task ShowsADeadLetterAsPendingWhenItsReplayNeverFinished()
+    {
+        await using var app = new TestControlPlane();
+        var firstId = app.Collect("a");
+        var id = app.Collect("b", headers: new() { [MessageHeaders.ReplayOf] = firstId });
+        var archived = app.Archive.Find(id);
+        Assert.NotNull(archived);
+        Assert.NotNull(app.Archive.TryClaim(archived));
+
+        app.Clock.Now += TimeSpan.FromMinutes(2);
+
+        var pending = await app.ListAsync("?status=pending").ExpectAsync(HttpStatusCode.OK);
+        var replaying = await app.ListAsync("?status=replaying").ExpectAsync(HttpStatusCode.OK);
+        Assert.Equal((2, 0), (pending.GetProperty("total").GetInt32(), replaying.GetProperty("total").GetInt32()));
+        Assert.Equal("pending", pending.GetProperty("items")[0].GetProperty("status").GetString());
+        Assert.Equal("pending", (await app.ReadAsync(id)).GetProperty("status").GetString());
+        Assert.Equal("pending", (await app.ReadAsync(firstId)).GetProperty("replays")[0].GetProperty("status").GetString());
+    }
+
     [Theory]
     [InlineData(1, "e d")]
     [InlineData(2, "c b")]

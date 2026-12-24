@@ -12,7 +12,7 @@ internal static class DeadLetterProblems
     /// <summary>Returns why the dead letter cannot be edited or replayed now, or null if it can.</summary>
     public static ProblemHttpResult? FindConflict(ArchivedDeadLetter archived, string? ifMatch)
     {
-        if (!archived.IsAvailable)
+        if (archived.Status != DeadLetterStatus.Pending)
         {
             return TypedResults.Problem(
                 archived.Status == DeadLetterStatus.Replayed

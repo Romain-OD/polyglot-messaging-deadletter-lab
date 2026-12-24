@@ -37,7 +37,7 @@ public static class DeadLetterCodec
         if (deadLetter.MessageType is { } messageType)
             headers[DeadLetterHeaders.MessageType] = messageType;
 
-        if (truncated)
+        if (truncated || deadLetter.HeadersTruncated)
             headers[DeadLetterHeaders.HeadersTruncated] = "true";
 
         return new OutboundMessage
@@ -100,6 +100,7 @@ public static class DeadLetterCodec
                 : message.Timestamp ?? receivedAt,
             Payload = message.Body,
             Headers = producerHeaders,
+            HeadersTruncated = headers.ContainsKey(DeadLetterHeaders.HeadersTruncated),
             MessageType = headers.GetValueOrDefault(DeadLetterHeaders.MessageType),
             MessageId = message.MessageId,
             ContentType = message.ContentType,

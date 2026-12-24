@@ -7,6 +7,7 @@ using DeadLetterLab.ServiceDefaults.Telemetry;
 namespace DeadLetterLab.DlqControlPlane.Api.Features.GetDeadLetter;
 
 /// <param name="TraceId">The trace in which the producer sent the message.</param>
+/// <param name="HeadersTruncated">Whether headers of the producer are missing because they did not fit.</param>
 /// <param name="Replays">The dead letters that came from replaying this one.</param>
 internal sealed record DeadLetterResponse(
     string Id,
@@ -27,6 +28,7 @@ internal sealed record DeadLetterResponse(
     string? TraceId,
     IReadOnlyList<ErrorResponse> Errors,
     IReadOnlyDictionary<string, string> Headers,
+    bool HeadersTruncated,
     PayloadResponse OriginalPayload,
     PayloadResponse CurrentPayload,
     IReadOnlyList<ReplayStatusResponse> Replays,
@@ -57,6 +59,7 @@ internal sealed record DeadLetterResponse(
             trace == default ? null : trace.TraceId.ToHexString(),
             [.. letter.Errors.Select(error => new ErrorResponse(error.Property, error.Message))],
             letter.Headers,
+            letter.HeadersTruncated,
             PayloadResponse.From(letter.Payload),
             PayloadResponse.From(archived.CurrentPayload),
             [.. details.Replays.Select(replay => new ReplayStatusResponse(replay.Id, replay.Status))],

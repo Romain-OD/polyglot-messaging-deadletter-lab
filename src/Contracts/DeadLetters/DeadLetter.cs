@@ -35,6 +35,9 @@ public sealed record DeadLetter
 
     public required IReadOnlyDictionary<string, string> Headers { get; init; }
 
+    /// <summary>Whether <see cref="Headers"/> lacks some of what the producer sent, because it did not fit.</summary>
+    public bool HeadersTruncated { get; init; }
+
     public string? MessageType { get; init; }
 
     public string? MessageId { get; init; }
@@ -79,8 +82,10 @@ public sealed record DeadLetter
     }
 
     /// <summary>
-    /// The same delivery always gets the same id. A consumer that crashes between publishing a dead letter and
-    /// acknowledging the original will publish it again, and the id is what makes the second copy recognisable.
+    /// A message that is delivered again gets the same id. A consumer that crashes between publishing a dead letter and
+    /// acknowledging the original will publish it again, and the id is what makes the second copy recognisable. Only a
+    /// RabbitMQ message without a message id gets a random one: nothing tells it apart from another message with the
+    /// same content, and archiving a message twice is better than losing one.
     /// </summary>
     internal static string CreateId(InboundMessage message, string source)
     {

@@ -55,6 +55,7 @@ public sealed class GetDeadLetterTests
               "traceId": "0af7651916cd43dd8448eb211c80319c",
               "errors": [{ "property": "totalAmount", "message": "Must be greater than 0." }],
               "headers": { "traceparent": "{{traceParent}}", "X-Tenant": "acme" },
+              "headersTruncated": false,
               "originalPayload": { "format": "json", "content": {{payload}} },
               "currentPayload": { "format": "json", "content": {{payload}} },
               "replays": [{ "id": "{{replayId}}", "status": "pending" }],
@@ -87,6 +88,18 @@ public sealed class GetDeadLetterTests
         var letter = await app.ReadAsync(id);
 
         Assert.Equal(payload, letter.GetProperty("originalPayload").GetProperty("content").GetBytesFromBase64());
+    }
+
+    [Fact]
+    public async Task SaysThatHeadersAreMissing()
+    {
+        await using var app = new TestControlPlane();
+        var id = app.Collect(headers: new() { ["x-tenant"] = "acme", ["x-too-large"] = new string('x', 40_000) });
+
+        var letter = await app.ReadAsync(id);
+
+        AssertJson("""{ "x-tenant": "acme" }""", letter.GetProperty("headers"));
+        Assert.True(letter.GetProperty("headersTruncated").GetBoolean());
     }
 
     [Theory]
