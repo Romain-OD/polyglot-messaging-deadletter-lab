@@ -211,11 +211,11 @@ The original payload never changes. The version of a dead letter is its `ETag`. 
 
 ## What a dead letter contains
 
-The body on `orders.dlq` and `settlements.dlq` is the one the producer sent, byte for byte. Its headers are kept too, and the worker adds its own:
+The body on `orders.dlq` and `settlements.dlq` is the one the producer sent, byte for byte. Its headers are kept as text, so typed RabbitMQ headers become strings and bytes that are not valid UTF-8 are replaced. A Kafka key is treated the same way. The worker adds headers of its own:
 
 | Header | Value |
 |---|---|
-| `dlq-id` | the id used by the control plane. A message that is delivered twice gets the same id both times |
+| `dlq-id` | the id used by the control plane. A message that is delivered twice gets the same id both times, unless it came from RabbitMQ without a message id |
 | `dlq-stage` | `deserialization`, `validation`, `processing` or `broker` |
 | `dlq-errors` | a JSON array of objects with `property` and `message`, for the first 20 errors |
 | `dlq-error-count` | the number of errors found |
@@ -234,9 +234,11 @@ The dead-letter queues look empty in the RabbitMQ management UI because the cont
 
 If the worker cannot publish a dead letter, it does not acknowledge the message and tries again. On Kafka the rest of the partition waits until that works, because skipping the record would lose it. RabbitMQ keeps delivering the other messages, and after 20 redeliveries it moves the failing one to `orders.dlq` itself.
 
+You can restart a broker from the dashboard while the services are running. They reconnect, create their queues or topics again and carry on, which takes about half a minute. While Kafka is down the worker cannot request settlements, so valid orders may become dead letters at stage `processing`. Replay those when Kafka is back.
+
 The worker gives messages back to RabbitMQ with `basic.reject`. Since RabbitMQ 4.3, a requeue with `basic.nack` [no longer counts towards the delivery limit](https://www.rabbitmq.com/docs/quorum-queues#poison-message-handling), so a poison message would come back forever.
 
-The broker adapters of MessageValidation leave two things to the application: acknowledging a message after the pipeline has run, and reading Kafka headers. `SettlingPipeline` and `KafkaHeaderCapture` in `src/OrderWorkers.Host/Consuming` do that.
+The broker adapters of MessageValidation leave three things to the application: acknowledging a message after the pipeline has run, reading Kafka headers, and noticing that RabbitMQ has cancelled a consumer. `SettlingPipeline` and `KafkaHeaderCapture` in `src/OrderWorkers.Host/Consuming` do the first two. `ConsumerWatch` in `src/ServiceDefaults/Messaging/RabbitMq` does the third.
 
 ## Projects
 
@@ -277,7 +279,7 @@ dotnet test tests/IntegrationTests --filter "Category!=EndToEnd"
 dotnet test tests/IntegrationTests --filter "Category=EndToEnd"
 ```
 
-The first command needs no containers. The second starts the whole AppHost with both brokers and lets each of them carry orders and settlements. It sends the same bytes to RabbitMQ and Kafka, compares the resulting dead letters, and takes messages through the full cycle of rejection, correction and replay.
+The first command needs no containers. The second starts the whole AppHost with both brokers and lets each of them carry orders and settlements. It sends the same bytes to RabbitMQ and Kafka, compares the resulting dead letters, and takes messages through the full cycle of rejection, correction and replay. It also deletes a queue and a topic to check that the services recover.
 
 ## What is missing for production
 
