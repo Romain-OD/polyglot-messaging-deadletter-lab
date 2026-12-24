@@ -9,31 +9,33 @@ Validation is done by [MessageValidation](https://github.com/Romain-OD/MessageVa
 ## How it fits together
 
 ```mermaid
-flowchart LR
-    simulator[Poison-pill simulator]
-    ingestion[Order ingestion API]
+flowchart TB
     ordersIn[(RabbitMQ<br/>orders.incoming)]
     settlementsIn[(Kafka<br/>settlements.incoming)]
+    ordersDlq[(RabbitMQ<br/>orders.dlq)]
+    settlementsDlq[(Kafka<br/>settlements.dlq)]
+    simulator[Poison-pill simulator]
+    ingestion[Order ingestion API]
     subgraph workers[OrderWorkers.Host]
         core[MessageValidation pipeline<br/>shared contracts and rules]
         handlers[Order and settlement<br/>handlers]
     end
-    ordersDlq[(RabbitMQ<br/>orders.dlq)]
-    settlementsDlq[(Kafka<br/>settlements.dlq)]
     controlPlane[DLQ control plane API<br/>list, inspect, edit, replay]
 
-    simulator -- valid orders --> ingestion --> ordersIn
+    %% The order of the links decides the layout.
     ordersIn ~~~ settlementsIn
-    simulator -- bad orders --> ordersIn
     simulator -- bad settlements --> settlementsIn
+    simulator -- valid orders --> ingestion --> ordersIn
+    simulator -- bad orders --> ordersIn
     ordersIn --> core
     settlementsIn --> core
-    core -- rejected --> ordersDlq --> controlPlane
-    core -- valid --> handlers
     core -- rejected --> settlementsDlq --> controlPlane
+    core -- valid --> handlers
+    core -- rejected --> ordersDlq --> controlPlane
     handlers -- new settlement --> settlementsIn
     controlPlane -. replay .-> ordersIn
     controlPlane -. replay .-> settlementsIn
+
     classDef rabbit fill:#ffe3d1,stroke:#e65c00,color:#222
     classDef kafka fill:#dfe7f5,stroke:#3b5b92,color:#222
     class ordersIn,ordersDlq rabbit
