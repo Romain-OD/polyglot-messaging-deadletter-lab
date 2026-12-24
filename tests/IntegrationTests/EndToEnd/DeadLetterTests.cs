@@ -19,7 +19,7 @@ public sealed class DeadLetterTests(LabFixture lab)
         await lab.Producer.PublishAsync(broker, corrupt);
         await lab.Producer.PublishAsync(broker, new RawMessage(ChannelNames.OrdersIncoming, order) { Key = corrupt.Key });
 
-        Assert.Equal(broker.ToSystemName(), (await lab.Ledger.WaitForAsync(orderId)).Broker);
+        Assert.Equal(broker.ToSystemName(), (await lab.Ledger.WaitForOrderAsync(orderId)).Broker);
         Assert.Equal("deserialization", (await lab.ControlPlane.WaitForDeadLetterAsync(broker, corrupt.MessageId)).Stage);
     }
 

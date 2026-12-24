@@ -18,12 +18,12 @@ internal sealed class OrderPlacedHandler(
 {
     public async Task HandleAsync(OrderPlacedEvent message, MessageContext context, CancellationToken ct)
     {
-        if (ledger.Find(message.OrderId) is null)
+        if (ledger.Find(nameof(OrderPlacedEvent), message.OrderId) is null)
             await RequestSettlementAsync(message, ct);
 
         // Recorded last. A crash before this line repeats the settlement under the same id, while recording the order
         // first could lose it.
-        ledger.Record(message.OrderId, nameof(OrderPlacedEvent), context.GetInboundMessage());
+        ledger.Record(nameof(OrderPlacedEvent), message.OrderId, context.GetInboundMessage());
     }
 
     private Task RequestSettlementAsync(OrderPlacedEvent order, CancellationToken cancellationToken)

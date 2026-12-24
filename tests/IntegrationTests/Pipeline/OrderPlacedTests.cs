@@ -40,7 +40,7 @@ public sealed class OrderPlacedTests
                 pipeline.Producer.TraceId.ToHexString(),
                 pipeline.Clock.Now,
                 Deliveries: 2),
-            pipeline.Ledger.Find("ord-1"));
+            pipeline.Ledger.Find("OrderPlacedEvent", "ord-1"));
     }
 
     [Fact]
@@ -52,8 +52,18 @@ public sealed class OrderPlacedTests
 
         await pipeline.ProcessAsync(Broker.Kafka, settlement.Channel, settlement.Body);
 
-        var accepted = pipeline.Ledger.Find(SettlementId);
-        Assert.Equal(("SettlementRequestedEvent", Broker.Kafka), (accepted?.Contract, accepted?.Broker));
+        Assert.Equal(Broker.Kafka, pipeline.Ledger.Find("SettlementRequestedEvent", SettlementId)?.Broker);
+    }
+
+    [Fact]
+    public async Task RequestsTheSettlementOfAnOrderThatHasTheIdOfASettlement()
+    {
+        await using var pipeline = new PipelineHarness();
+        await pipeline.ProcessAsync(Broker.Kafka, ChannelNames.SettlementsIncoming, SamplePayloads.Settlement("ord-1"));
+
+        await PlaceOrderAsync(pipeline, Broker.RabbitMq);
+
+        Assert.Equal(SettlementId, Assert.Single(pipeline.Kafka.Published).MessageId);
     }
 
     [Fact]
@@ -65,13 +75,13 @@ public sealed class OrderPlacedTests
         await PlaceOrderAsync(pipeline, Broker.RabbitMq);
 
         Assert.Equal(DeadLetterStage.Processing, pipeline.ReadDeadLetter(Broker.RabbitMq, ChannelNames.OrdersDeadLetter).Stage);
-        Assert.Null(pipeline.Ledger.Find("ord-1"));
+        Assert.Null(pipeline.Ledger.Find("OrderPlacedEvent", "ord-1"));
 
         pipeline.Kafka.Failure = null;
         await PlaceOrderAsync(pipeline, Broker.RabbitMq);
 
         Assert.Equal(SettlementId, Assert.Single(pipeline.Kafka.Published).MessageId);
-        Assert.Equal(1, pipeline.Ledger.Find("ord-1")?.Deliveries);
+        Assert.Equal(1, pipeline.Ledger.Find("OrderPlacedEvent", "ord-1")?.Deliveries);
     }
 
     private static Task PlaceOrderAsync(PipelineHarness pipeline, Broker broker) =>

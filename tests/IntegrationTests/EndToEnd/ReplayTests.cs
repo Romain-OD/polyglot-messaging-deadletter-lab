@@ -26,7 +26,7 @@ public sealed class ReplayTests(LabFixture lab)
         Assert.True(patched.Validation.IsValid);
 
         var replayed = (await lab.ControlPlane.ReplayAsync(letter.Id)).Expect<ReplayedLetter>(HttpStatusCode.Accepted);
-        var accepted = await lab.Ledger.WaitForAsync(orderId);
+        var accepted = await lab.Ledger.WaitForOrderAsync(orderId);
         Assert.Equal((broker.ToSystemName(), letter.Id, replayed.TraceId), (accepted.Broker, accepted.ReplayOf, accepted.TraceId));
         Assert.Equal("replayed", (await lab.ControlPlane.GetAsync(letter.Id)).Status);
     }
@@ -47,7 +47,7 @@ public sealed class ReplayTests(LabFixture lab)
         Assert.True(replaced.Validation.IsValid);
 
         (await lab.ControlPlane.ReplayAsync(letter.Id)).Expect<ReplayedLetter>(HttpStatusCode.Accepted);
-        var accepted = await lab.Ledger.WaitForAsync(orderId);
+        var accepted = await lab.Ledger.WaitForOrderAsync(orderId);
         Assert.Equal((broker.ToSystemName(), letter.Id), (accepted.Broker, accepted.ReplayOf));
     }
 
@@ -72,7 +72,7 @@ public sealed class ReplayTests(LabFixture lab)
         await lab.Producer.PublishAsync(
             broker,
             new RawMessage(ChannelNames.OrdersIncoming, SamplePayloads.Order(laterOrderId)) { Key = message.Key });
-        await lab.Ledger.WaitForAsync(laterOrderId);
-        Assert.Equal(1, (await lab.Ledger.WaitForAsync(orderId)).Deliveries);
+        await lab.Ledger.WaitForOrderAsync(laterOrderId);
+        Assert.Equal(1, (await lab.Ledger.WaitForOrderAsync(orderId)).Deliveries);
     }
 }

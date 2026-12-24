@@ -13,31 +13,34 @@ internal sealed class AcceptedMessageLedger(TimeProvider timeProvider)
     public const int Capacity = 10_000;
 
     private readonly Lock _lock = new();
-    private readonly Dictionary<string, AcceptedMessage> _messages = [];
-    private readonly Queue<string> _oldestFirst = new();
 
-    public AcceptedMessage? Find(string businessId)
+    // An order and a settlement may have the same id.
+    private readonly Dictionary<(string Contract, string BusinessId), AcceptedMessage> _messages = [];
+    private readonly Queue<(string Contract, string BusinessId)> _oldestFirst = new();
+
+    public AcceptedMessage? Find(string contract, string businessId)
     {
         lock (_lock)
-            return _messages.GetValueOrDefault(businessId);
+            return _messages.GetValueOrDefault((contract, businessId));
     }
 
     /// <summary>Records the first acceptance. Later ones only raise <see cref="AcceptedMessage.Deliveries"/>.</summary>
-    public void Record(string businessId, string contract, InboundMessage message)
+    public void Record(string contract, string businessId, InboundMessage message)
     {
+        var key = (contract, businessId);
         lock (_lock)
         {
-            if (_messages.TryGetValue(businessId, out var accepted))
+            if (_messages.TryGetValue(key, out var accepted))
             {
-                _messages[businessId] = accepted with { Deliveries = accepted.Deliveries + 1 };
+                _messages[key] = accepted with { Deliveries = accepted.Deliveries + 1 };
                 return;
             }
 
             if (_messages.Count == Capacity)
                 _messages.Remove(_oldestFirst.Dequeue());
 
-            _oldestFirst.Enqueue(businessId);
-            _messages.Add(businessId, new AcceptedMessage(
+            _oldestFirst.Enqueue(key);
+            _messages.Add(key, new AcceptedMessage(
                 businessId,
                 contract,
                 message.Broker,

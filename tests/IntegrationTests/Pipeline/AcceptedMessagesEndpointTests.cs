@@ -19,7 +19,7 @@ public sealed class AcceptedMessagesEndpointTests
         await using var app = new AppWithoutBrokers();
         using var client = app.CreateClient();
         using var activity = new Activity("consume").Start();
-        app.Services.GetRequiredService<AcceptedMessageLedger>().Record("ord-1", "OrderPlacedEvent", new InboundMessage
+        app.Services.GetRequiredService<AcceptedMessageLedger>().Record("OrderPlacedEvent", "ord-1", new InboundMessage
         {
             Broker = Broker.RabbitMq,
             Channel = ChannelNames.OrdersIncoming,
@@ -27,7 +27,7 @@ public sealed class AcceptedMessagesEndpointTests
             Headers = new Dictionary<string, string> { [MessageHeaders.ReplayOf] = "abc123" },
         });
 
-        var body = await client.GetStringAsync("/api/accepted-messages/ord-1", TestContext.Current.CancellationToken);
+        var body = await client.GetStringAsync("/api/accepted-messages/OrderPlacedEvent/ord-1", TestContext.Current.CancellationToken);
 
         var expected = JsonNode.Parse($$"""
             {
@@ -51,7 +51,7 @@ public sealed class AcceptedMessagesEndpointTests
         await using var app = new AppWithoutBrokers();
         using var client = app.CreateClient();
 
-        using var response = await client.GetAsync("/api/accepted-messages/ord-1", TestContext.Current.CancellationToken);
+        using var response = await client.GetAsync("/api/accepted-messages/OrderPlacedEvent/ord-1", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);

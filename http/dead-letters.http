@@ -39,7 +39,7 @@ If-Match: "1"
 POST {{controlPlane}}/api/dead-letters/{{id}}/replay
 
 ### Check that the worker accepted it
-GET {{workers}}/api/accepted-messages/{{settlementId}}
+GET {{workers}}/api/accepted-messages/SettlementRequestedEvent/{{settlementId}}
 
 ### List the settlements that could not be read
 GET {{controlPlane}}/api/dead-letters?status=pending&broker=kafka&stage=deserialization

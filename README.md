@@ -167,7 +167,7 @@ curl -X POST "http://localhost:5102/api/dead-letters/$id/replay"
 The worker keeps a list of the messages it accepted. Look up the `settlementId` from the payload, and `replayOf` in the response is the id of your dead letter:
 
 ```bash
-curl "http://localhost:5103/api/accepted-messages/paste-the-settlement-id-here"
+curl "http://localhost:5103/api/accepted-messages/SettlementRequestedEvent/paste-the-settlement-id-here"
 ```
 
 ### Payloads that cannot be patched

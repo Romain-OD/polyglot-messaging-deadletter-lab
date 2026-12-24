@@ -16,8 +16,8 @@ public sealed class OrderFlowTests(LabFixture lab)
             }
             """u8.ToArray());
 
-        var order = await lab.Ledger.WaitForAsync(placed.OrderId);
-        var settlement = await lab.Ledger.WaitForAsync(SettlementRequestedEvent.CreateId(placed.OrderId));
+        var order = await lab.Ledger.WaitForOrderAsync(placed.OrderId);
+        var settlement = await lab.Ledger.WaitForSettlementAsync(SettlementRequestedEvent.CreateId(placed.OrderId));
 
         Assert.Equal(
             ("OrderPlacedEvent", "rabbitmq", placed.MessageId, placed.TraceId),

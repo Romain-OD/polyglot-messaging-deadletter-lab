@@ -10,7 +10,7 @@ internal sealed class SettlementRequestedHandler(AcceptedMessageLedger ledger) :
 {
     public Task HandleAsync(SettlementRequestedEvent message, MessageContext context, CancellationToken ct)
     {
-        ledger.Record(message.SettlementId, nameof(SettlementRequestedEvent), context.GetInboundMessage());
+        ledger.Record(nameof(SettlementRequestedEvent), message.SettlementId, context.GetInboundMessage());
         return Task.CompletedTask;
     }
 }

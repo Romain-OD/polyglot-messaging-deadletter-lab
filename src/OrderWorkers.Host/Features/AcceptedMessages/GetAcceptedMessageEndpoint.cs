@@ -6,15 +6,16 @@ namespace DeadLetterLab.OrderWorkers.Host.Features.AcceptedMessages;
 internal static class GetAcceptedMessageEndpoint
 {
     public static void MapGetAcceptedMessage(this IEndpointRouteBuilder endpoints) =>
-        endpoints.MapGet("/api/accepted-messages/{businessId}", Get);
+        endpoints.MapGet("/api/accepted-messages/{contract}/{businessId}", Get);
 
     private static Results<Ok<AcceptedMessageResponse>, ProblemHttpResult> Get(
+        string contract,
         string businessId,
         AcceptedMessageLedger ledger) =>
-        ledger.Find(businessId) is { } message
+        ledger.Find(contract, businessId) is { } message
             ? TypedResults.Ok(AcceptedMessageResponse.From(message))
             : TypedResults.Problem(
-                "No message with this business id was accepted. It may still be on its way, or it was dead-lettered.",
+                "No such message was accepted. It may still be on its way, or it was dead-lettered.",
                 statusCode: StatusCodes.Status404NotFound);
 }
 

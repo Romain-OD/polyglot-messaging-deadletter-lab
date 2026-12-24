@@ -18,15 +18,15 @@ public sealed class AcceptedMessageLedgerTests
     {
         var ledger = new AcceptedMessageLedger(TimeProvider.System);
         for (var index = 0; index < AcceptedMessageLedger.Capacity; index++)
-            ledger.Record($"ord-{index}", "OrderPlacedEvent", Message);
+            ledger.Record("OrderPlacedEvent", $"ord-{index}", Message);
 
-        ledger.Record("ord-0", "OrderPlacedEvent", Message);
-        Assert.Equal(2, ledger.Find("ord-0")?.Deliveries);
+        ledger.Record("OrderPlacedEvent", "ord-0", Message);
+        Assert.Equal(2, ledger.Find("OrderPlacedEvent", "ord-0")?.Deliveries);
 
-        ledger.Record("one too many", "OrderPlacedEvent", Message);
-        Assert.Null(ledger.Find("ord-0"));
-        Assert.NotNull(ledger.Find("ord-1"));
-        Assert.NotNull(ledger.Find("one too many"));
+        ledger.Record("OrderPlacedEvent", "one too many", Message);
+        Assert.Null(ledger.Find("OrderPlacedEvent", "ord-0"));
+        Assert.NotNull(ledger.Find("OrderPlacedEvent", "ord-1"));
+        Assert.NotNull(ledger.Find("OrderPlacedEvent", "one too many"));
     }
 
     [Fact]
@@ -34,8 +34,8 @@ public sealed class AcceptedMessageLedgerTests
     {
         var ledger = new AcceptedMessageLedger(TimeProvider.System);
 
-        Parallel.For(0, 10_000, _ => ledger.Record("ord-1", "OrderPlacedEvent", Message));
+        Parallel.For(0, 10_000, _ => ledger.Record("OrderPlacedEvent", "ord-1", Message));
 
-        Assert.Equal(10_000, ledger.Find("ord-1")?.Deliveries);
+        Assert.Equal(10_000, ledger.Find("OrderPlacedEvent", "ord-1")?.Deliveries);
     }
 }
